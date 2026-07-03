@@ -12,6 +12,7 @@ from app.repositories.user_repository import UserRepository
 
 from app.schemas.user import UserCreate
 from app.schemas.auth import TokenResponse
+from app.repositories.audit_log_repository import AuditLogRepository
 
 
 class AuthService:
@@ -86,6 +87,16 @@ class AuthService:
                 ),
                 "role_id": str(user.role_id),
             }
+        )
+
+        AuditLogRepository.create(
+            db=db,
+            organization_id=user.organization_id,
+            user_id=user.id,
+            action="LOGIN",
+            entity_type="User",
+            entity_id=user.id,
+            description="User logged in.",
         )
 
         return TokenResponse(

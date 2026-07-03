@@ -18,6 +18,7 @@ from app.repositories.lead_note_repository import (
 from app.repositories.lead_activity_repository import (
     LeadActivityRepository,
 )
+from app.services.audit_log_service import AuditLogService
 
 class LeadService:
 
@@ -59,6 +60,14 @@ class LeadService:
             lead_id=lead.id,
             user_id=current_user.id,
             activity_type="LEAD_CREATED",
+            description="Lead created.",
+        )
+        AuditLogService.record(
+            db=db,
+            current_user=current_user,
+            action="CREATE_LEAD",
+            entity_type="Lead",
+            entity_id=lead.id,
             description="Lead created.",
         )
 
@@ -187,6 +196,23 @@ class LeadService:
                 activity_type="STATUS_CHANGED",
                 description=f"Status changed to {updated_lead.status.value}",
             )
+            AuditLogService.record(
+                db=db,
+                current_user=current_user,
+                action="STATUS_CHANGED",
+                entity_type="Lead",
+                entity_id=updated_lead.id,
+                description=f"Status changed to {updated_lead.status.value}",
+            )
+
+        AuditLogService.record(
+            db=db,
+            current_user=current_user,
+            action="UPDATE_LEAD",
+            entity_type="Lead",
+            entity_id=updated_lead.id,
+            description="Lead updated.",
+        )
 
         return updated_lead
 
@@ -214,6 +240,14 @@ class LeadService:
         LeadRepository.soft_delete(
             db=db,
             lead=lead,
+        )
+        AuditLogService.record(
+            db=db,
+            current_user=current_user,
+            action="DELETE_LEAD",
+            entity_type="Lead",
+            entity_id=lead.id,
+            description="Lead deleted.",
         )
 
         return {
@@ -372,11 +406,27 @@ class LeadService:
                 "You do not have permission."
             )
 
-        return LeadRepository.update_status(
+        updated_lead = LeadRepository.update_status(
             db=db,
             lead=lead,
             status=status,
-        )       
+        )
+        LeadActivityRepository.create(
+            db=db,
+            lead_id=updated_lead.id,
+            user_id=current_user.id,
+            activity_type="STATUS_CHANGED",
+            description=f"Status changed to {updated_lead.status.value}",
+        )
+        AuditLogService.record(
+            db=db,
+            current_user=current_user,
+            action="STATUS_CHANGED",
+            entity_type="Lead",
+            entity_id=updated_lead.id,
+            description=f"Status changed to {updated_lead.status.value}",
+        )
+        return updated_lead       
     @staticmethod
     def assign_lead(
         db,
@@ -414,11 +464,27 @@ class LeadService:
                 "User not found."
             )
 
-        return LeadRepository.assign_lead(
+        updated_lead = LeadRepository.assign_lead(
             db=db,
             lead=lead,
             user_id=assigned_to,
-        )    
+        )
+        LeadActivityRepository.create(
+            db=db,
+            lead_id=updated_lead.id,
+            user_id=current_user.id,
+            activity_type="LEAD_ASSIGNED",
+            description=f"Lead assigned to {user.full_name}",
+        )
+        AuditLogService.record(
+            db=db,
+            current_user=current_user,
+            action="LEAD_ASSIGNED",
+            entity_type="Lead",
+            entity_id=updated_lead.id,
+            description=f"Lead assigned to {user.full_name}",
+        )
+        return updated_lead    
     @staticmethod
     def add_note(
         db,

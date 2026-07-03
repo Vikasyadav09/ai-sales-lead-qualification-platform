@@ -22,6 +22,11 @@ from app.api.v1.endpoints.celery_test import (
     router as celery_router,
 )
 from app.api.v1.endpoints import dashboard
+from app.api.v1.endpoints import notifications
+from app.api.v1.endpoints import audit_logs
+from app.api.v1.endpoints import integrations
+from app.api.v1.endpoints import knowledge_base
+from app.api.v1.endpoints import widget
 
 api_router = APIRouter()
 
@@ -69,4 +74,29 @@ api_router.include_router(
     dashboard.router,
     prefix="/dashboard",
     tags=["Dashboard"],
+)
+api_router.include_router(
+    notifications.router,
+    prefix="/notifications",
+    tags=["Notifications"],
+)
+api_router.include_router(
+    audit_logs.router,
+    prefix="/audit-logs",
+    tags=["Audit Logs"],
+)
+api_router.include_router(
+    integrations.router,
+    prefix="/integrations",
+    tags=["Integrations"],
+)
+api_router.include_router(
+    knowledge_base.router,
+    prefix="/knowledge-base",
+    tags=["Knowledge Base"],
+)
+api_router.include_router(
+    widget.router,
+    prefix="/widget",
+    tags=["Widget"],
 )

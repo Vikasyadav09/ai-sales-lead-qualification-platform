@@ -1,10 +1,15 @@
 from uuid import UUID
 
 from fastapi import APIRouter
+from fastapi import File
+from fastapi import UploadFile
 from fastapi import Depends
 from fastapi import HTTPException
 from fastapi import Query
+from fastapi.responses import StreamingResponse
 from fastapi import status
+from fastapi.responses import FileResponse
+import io
 from sqlalchemy.orm import Session
 
 from app.core.database.dependencies import get_db
@@ -42,6 +47,11 @@ from app.schemas.lead_note import (
 from app.schemas.lead_activity import (
     LeadActivityResponse,
 )
+from app.schemas.email import SendLeadEmailRequest, EmailHistoryResponse
+from app.schemas.lead_document import LeadDocumentResponse
+from app.services.email_service import EmailService
+from app.services.lead_document_service import LeadDocumentService
+from app.services.lead_import_export_service import LeadImportExportService
 
 router = APIRouter()
 
@@ -107,6 +117,48 @@ def list_leads(
         db=db,
         current_user=current_user,
         filters=filters,
+    )
+
+
+@router.post("/import")
+async def import_leads(
+    file: UploadFile = File(...),
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    try:
+        content = await file.read()
+        return LeadImportExportService.import_csv(
+            db=db,
+            current_user=current_user,
+            content=content,
+        )
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+
+@router.get("/export")
+def export_leads(
+    status_filter: LeadStatus | None = Query(default=None, alias="status"),
+    assigned_to: UUID | None = None,
+    company: str | None = None,
+    search: str | None = None,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    filters = LeadFilter(
+        status=status_filter,
+        assigned_to=assigned_to,
+        company=company,
+        search=search,
+        page=1,
+        page_size=100,
+    )
+    csv_data = LeadImportExportService.export_csv(db, current_user, filters)
+    return StreamingResponse(
+        io.StringIO(csv_data),
+        media_type="text/csv",
+        headers={"Content-Disposition": "attachment; filename=leads.csv"},
     )
 
 
@@ -382,3 +434,88 @@ def lead_timeline(
         current_user=current_user,
         lead_id=lead_id,
     )    
+
+
+@router.post(
+    "/{lead_id}/emails",
+    response_model=EmailHistoryResponse,
+)
+def send_lead_email(
+    lead_id: UUID,
+    payload: SendLeadEmailRequest,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    try:
+        return EmailService.send_lead_email(db, current_user, lead_id, payload)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+
+@router.get(
+    "/{lead_id}/emails",
+    response_model=list[EmailHistoryResponse],
+)
+def get_lead_email_history(
+    lead_id: UUID,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    return EmailService.history(db, current_user, lead_id)
+
+
+@router.post(
+    "/{lead_id}/documents",
+    response_model=LeadDocumentResponse,
+)
+async def upload_lead_document(
+    lead_id: UUID,
+    file: UploadFile = File(...),
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    try:
+        return await LeadDocumentService.upload(db, current_user, lead_id, file)
+    except ValueError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+
+
+@router.get(
+    "/{lead_id}/documents",
+    response_model=list[LeadDocumentResponse],
+)
+def get_lead_documents(
+    lead_id: UUID,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    return LeadDocumentService.list_documents(db, current_user, lead_id)
+
+
+@router.get("/documents/{document_id}/download")
+def download_lead_document(
+    document_id: UUID,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    try:
+        document = LeadDocumentService.get_download(db, current_user, document_id)
+        return FileResponse(
+            path=document.storage_path,
+            filename=document.filename,
+            media_type=document.content_type,
+        )
+    except ValueError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+
+
+@router.delete("/documents/{document_id}")
+def delete_lead_document(
+    document_id: UUID,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    try:
+        return LeadDocumentService.delete(db, current_user, document_id)
+    except ValueError as e:
+        raise HTTPException(status_code=404, detail=str(e))
